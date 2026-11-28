@@ -5,6 +5,7 @@
 <h1 id="paweh-title">Power and Sample Size for<br class="paweh-hero-break"> Genetic Association Studies</h1>
 <p class="paweh-lead">Plan genetic association studies before collecting data. Estimate power or the sample size you need under assumptions about genetic heterogeneity, genotype error, and phenotype misclassification.</p>
 <div class="paweh-actions">
+<a class="btn btn-primary" href="https://akilanthony.github.io/paweh/app/">Launch Interactive Dashboard (Beta)</a>
 <a class="btn btn-primary" href="articles/paweh-01-getting-started.html">Get Started</a>
 <a class="btn btn-outline-primary" href="#study-designs">Study Designs</a>
 <a href="articles/paweh-08-methods-and-sources.html">Methods &amp; Sources</a>
@@ -58,8 +59,9 @@
 <p>Check genotype counts for departures from equilibrium and plan how many individuals you need to detect a specified departure.</p>
 </li>
 <li>
-<h3><a href="articles/paweh-05-interactive-dashboard.html">Interactive Dashboard</a></h3>
-<p>Explore case-control, trio, and quantitative-trait designs in a Shiny interface.</p>
+<h3>Interactive Dashboard</h3>
+<p>Explore case-control, trio, and quantitative-trait designs. The online beta runs R in your browser. Use Chrome or Edge on desktop and allow time for a large first download (about 83 MB).</p>
+<p><a href="https://akilanthony.github.io/paweh/app/">Launch Interactive Dashboard (Beta)</a> · <a href="articles/paweh-05-interactive-dashboard.html">Dashboard tutorial</a></p>
 </li>
 </ul>
 <p><a href="articles/index.html">Browse all articles</a></p>
