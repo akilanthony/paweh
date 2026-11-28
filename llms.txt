@@ -6,7 +6,8 @@ Plan genetic association studies before collecting data. Estimate power
 or the sample size you need under assumptions about genetic
 heterogeneity, genotype error, and phenotype misclassification.
 
-[Get
+[Launch Interactive Dashboard
+(Beta)](https://akilanthony.github.io/paweh/app/) [Get
 Started](https://akilanthony.github.io/paweh/articles/paweh-01-getting-started.md)
 [Study Designs](#study-designs) [Methods &
 Sources](https://akilanthony.github.io/paweh/articles/paweh-08-methods-and-sources.md)
@@ -70,10 +71,15 @@ collect.
   Check genotype counts for departures from equilibrium and plan how
   many individuals you need to detect a specified departure.
 
-- ### [Interactive Dashboard](https://akilanthony.github.io/paweh/articles/paweh-05-interactive-dashboard.md)
+- ### Interactive Dashboard
 
-  Explore case-control, trio, and quantitative-trait designs in a Shiny
-  interface.
+  Explore case-control, trio, and quantitative-trait designs. The online
+  beta runs R in your browser. Use Chrome or Edge on desktop and allow
+  time for a large first download (about 83 MB).
+
+  [Launch Interactive Dashboard
+  (Beta)](https://akilanthony.github.io/paweh/app/) · [Dashboard
+  tutorial](https://akilanthony.github.io/paweh/articles/paweh-05-interactive-dashboard.md)
 
 [Browse all
 articles](https://akilanthony.github.io/paweh/articles/index.md)
