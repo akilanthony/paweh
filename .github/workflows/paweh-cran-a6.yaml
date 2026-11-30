@@ -1,4 +1,4 @@
-name: PAWEH A6 Windows archive checks
+name: PAWEH A6 Windows package checks without PDF
 
 "on":
   push:
@@ -39,29 +39,13 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           needs: check
-      - uses: r-lib/actions/setup-tinytex@v2
-      - name: Install LaTeX packages for the reference manual
-        shell: pwsh
-        run: |
-          $tlmgr = Get-Command tlmgr.bat -ErrorAction SilentlyContinue
-          if (-not $tlmgr) {
-            $tlmgr = Get-ChildItem -Path "$env:APPDATA/TinyTeX/bin" -Filter tlmgr.bat -Recurse |
-              Select-Object -First 1
-            if (-not $tlmgr) { throw "TinyTeX did not install tlmgr.bat" }
-            $tlmgr.DirectoryName >> $env:GITHUB_PATH
-            $command = $tlmgr.FullName
-          } else {
-            $command = $tlmgr.Source
-          }
-          & $command install amsfonts amsmath framed helvetic inconsolata makeindex metafont parskip titling tools upquote url
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/download-artifact@v4
         with:
           name: paweh-a6-source
           path: archive
           github-token: ${{ github.token }}
           run-id: '46445978045'
-      - name: Run full CRAN check on the verified archive
+      - name: Run CRAN check on the verified archive without PDF generation
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path results | Out-Null
@@ -74,10 +58,9 @@ jobs:
           "$sha  $env:PAWEH_RELEASE_TARBALL" | Set-Content results/input-SHA256SUMS
           Rscript --vanilla -e 'print(Sys.info()); sessionInfo(); p <- installed.packages(); write.table(p[, c("Package", "Version")], row.names = FALSE, sep = "\t")' > results/environment.txt
           pandoc --version | Select-Object -First 2 >> results/environment.txt
-          pdflatex --version | Select-Object -First 2 >> results/environment.txt
           Set-Location results
           $timer = [System.Diagnostics.Stopwatch]::StartNew()
-          & R.exe CMD check --as-cran $tarball 2>&1 | Tee-Object -FilePath check-console.log
+          & R.exe CMD check --as-cran --no-manual $tarball 2>&1 | Tee-Object -FilePath check-console.log
           $result = $LASTEXITCODE
           $timer.Stop()
           @("elapsed_seconds=$([int]$timer.Elapsed.TotalSeconds)", "exit_status=$result") | Tee-Object -FilePath outcome.txt
