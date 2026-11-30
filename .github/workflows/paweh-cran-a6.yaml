@@ -1,0 +1,133 @@
+name: PAWEH A6 archive checks
+
+"on":
+  push:
+    branches: [codex/paweh-cran-a6-ci]
+
+permissions:
+  contents: read
+
+env:
+  PAWEH_RELEASE_SOURCE: d1751da44a42c62e581ff5c60f41ecb5352b8c2b
+  PAWEH_RELEASE_TARBALL: paweh_1.0.0.tar.gz
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.6.2'
+      - uses: r-lib/actions/setup-pandoc@v2
+        with:
+          pandoc-version: '3.8.3'
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+      - name: Build the single release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$PAWEH_RELEASE_SOURCE"
+          mkdir archive release-source
+          git archive "$PAWEH_RELEASE_SOURCE" | tar -xf - -C release-source
+          Rscript --vanilla -e 'stopifnot(as.character(getRversion()) == "4.6.2"); sessionInfo()' > archive/build-environment.txt
+          Rscript --vanilla -e 'p <- installed.packages(); write.table(p[, c("Package", "Version")], row.names = FALSE, sep = "\t")' >> archive/build-environment.txt
+          pandoc --version | head -n 2 >> archive/build-environment.txt
+          git rev-parse "$PAWEH_RELEASE_SOURCE" > archive/source-commit.txt
+          cd archive
+          /usr/bin/time -v R CMD build ../release-source 2>&1 | tee build.log
+          sha256sum "$PAWEH_RELEASE_TARBALL" > SHA256SUMS
+          tar -tzf "$PAWEH_RELEASE_TARBALL" > file-inventory.txt
+          test "$(grep -c '^paweh/inst/doc/[^/]*[.]html$' file-inventory.txt)" = 9
+          grep -Fx 'paweh/R/shiny-app.R' file-inventory.txt
+          grep -Fx 'paweh/man/paweh_app.Rd' file-inventory.txt
+          if grep -Ei '^paweh/(shinylive-preview|[.]github|docs|pkgdown)(/|$)|^paweh/(_pkgdown[.]yml|CRAN_[^/]+[.]md|cran-comments[.]md)$|[.]wasm([.]gz)?$' file-inventory.txt; then
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paweh-a6-source
+          path: archive
+          if-no-files-found: error
+
+  check:
+    needs: build
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {id: macos-release, os: macos-15, r: '4.6.2'}
+          - {id: linux-release, os: ubuntu-24.04, r: '4.6.2'}
+          - {id: windows-release, os: windows-2025, r: '4.6.2'}
+          - {id: linux-devel, os: ubuntu-24.04, r: devel}
+          - {id: windows-devel, os: windows-2025, r: devel}
+          - {id: linux-oldrel, os: ubuntu-24.04, r: '4.5.3'}
+    name: Check ${{ matrix.id }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ env.PAWEH_RELEASE_SOURCE }}
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.r }}
+      - uses: r-lib/actions/setup-pandoc@v2
+        with:
+          pandoc-version: '3.8.3'
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+      - uses: r-lib/actions/setup-tinytex@v2
+      - name: Install LaTeX packages for the reference manual
+        shell: bash
+        run: tlmgr install amsfonts amsmath framed helvetic inconsolata makeindex metafont parskip titling tools upquote url
+      - uses: actions/download-artifact@v4
+        with:
+          name: paweh-a6-source
+          path: archive
+      - name: Run full CRAN check on the verified archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir results
+          Rscript --vanilla -e 'print(Sys.info()); sessionInfo(); p <- installed.packages(); write.table(p[, c("Package", "Version")], row.names = FALSE, sep = "\t")' > results/environment.txt
+          pandoc --version | head -n 2 >> results/environment.txt
+          pdflatex --version | head -n 2 >> results/environment.txt
+          cd archive
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum --check SHA256SUMS
+          else
+            shasum -a 256 --check SHA256SUMS
+          fi
+          test "$(cat source-commit.txt)" = "$PAWEH_RELEASE_SOURCE"
+          cp SHA256SUMS ../results/input-SHA256SUMS
+          cd ../results
+          started=$SECONDS
+          set +e
+          R CMD check --as-cran "../archive/$PAWEH_RELEASE_TARBALL" 2>&1 | tee check-console.log
+          result=${PIPESTATUS[0]}
+          set -e
+          printf 'elapsed_seconds=%s\nexit_status=%s\n' "$((SECONDS-started))" "$result" | tee outcome.txt
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paweh-a6-${{ matrix.id }}
+          path: |
+            results/*.txt
+            results/*SHA256SUMS
+            results/*.log
+            results/paweh.Rcheck/*.log
+            results/paweh.Rcheck/*.Rout
+            results/paweh.Rcheck/*.pdf
+            results/paweh.Rcheck/tests/*.Rout
+            results/paweh.Rcheck/tests/*.fail
+          if-no-files-found: warn
