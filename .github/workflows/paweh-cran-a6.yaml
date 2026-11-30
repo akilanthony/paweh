@@ -1,76 +1,30 @@
-name: PAWEH A6 archive checks
+name: PAWEH A6 Windows archive checks
 
 "on":
   push:
     branches: [codex/paweh-cran-a6-ci]
+    paths: [.github/workflows/paweh-cran-a6.yaml]
 
 permissions:
   contents: read
+  actions: read
 
 env:
   PAWEH_RELEASE_SOURCE: d1751da44a42c62e581ff5c60f41ecb5352b8c2b
   PAWEH_RELEASE_TARBALL: paweh_1.0.0.tar.gz
+  PAWEH_RELEASE_SHA256: 02842e48c870ffed6542607e2b020c81d316ca6920ec4871d19aa3e72c33427f
 
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - uses: r-lib/actions/setup-r@v2
-        with:
-          r-version: '4.6.2'
-      - uses: r-lib/actions/setup-pandoc@v2
-        with:
-          pandoc-version: '3.8.3'
-      - uses: r-lib/actions/setup-r-dependencies@v2
-        with:
-          needs: check
-      - name: Build the single release archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "$PAWEH_RELEASE_SOURCE"
-          mkdir archive release-source
-          git archive "$PAWEH_RELEASE_SOURCE" | tar -xf - -C release-source
-          Rscript --vanilla -e 'stopifnot(as.character(getRversion()) == "4.6.2"); sessionInfo()' > archive/build-environment.txt
-          Rscript --vanilla -e 'p <- installed.packages(); write.table(p[, c("Package", "Version")], row.names = FALSE, sep = "\t")' >> archive/build-environment.txt
-          pandoc --version | head -n 2 >> archive/build-environment.txt
-          git rev-parse "$PAWEH_RELEASE_SOURCE" > archive/source-commit.txt
-          cd archive
-          /usr/bin/time -v R CMD build ../release-source 2>&1 | tee build.log
-          sha256sum "$PAWEH_RELEASE_TARBALL" > SHA256SUMS
-          tar -tzf "$PAWEH_RELEASE_TARBALL" > file-inventory.txt
-          test "$(grep -c '^paweh/inst/doc/[^/]*[.]html$' file-inventory.txt)" = 9
-          grep -Fx 'paweh/R/shiny-app.R' file-inventory.txt
-          grep -Fx 'paweh/man/paweh_app.Rd' file-inventory.txt
-          if grep -Ei '^paweh/(shinylive-preview|[.]github|docs|pkgdown)(/|$)|^paweh/(_pkgdown[.]yml|CRAN_[^/]+[.]md|cran-comments[.]md)$|[.]wasm([.]gz)?$' file-inventory.txt; then
-            exit 1
-          fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: paweh-a6-source
-          path: archive
-          if-no-files-found: error
-
   check:
-    needs: build
+    runs-on: windows-2025
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {id: macos-release, os: macos-15, r: '4.6.2'}
-          - {id: linux-release, os: ubuntu-24.04, r: '4.6.2'}
-          - {id: windows-release, os: windows-2025, r: '4.6.2'}
-          - {id: linux-devel, os: ubuntu-24.04, r: devel}
-          - {id: windows-devel, os: windows-2025, r: devel}
-          - {id: linux-oldrel, os: ubuntu-24.04, r: '4.5.3'}
+          - {id: windows-release, r: '4.6.2'}
+          - {id: windows-devel, r: devel}
     name: Check ${{ matrix.id }}
-    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -87,36 +41,47 @@ jobs:
           needs: check
       - uses: r-lib/actions/setup-tinytex@v2
       - name: Install LaTeX packages for the reference manual
-        shell: bash
-        run: tlmgr install amsfonts amsmath framed helvetic inconsolata makeindex metafont parskip titling tools upquote url
+        shell: pwsh
+        run: |
+          $tlmgr = Get-Command tlmgr.bat -ErrorAction SilentlyContinue
+          if (-not $tlmgr) {
+            $tlmgr = Get-ChildItem -Path "$env:APPDATA/TinyTeX/bin" -Filter tlmgr.bat -Recurse |
+              Select-Object -First 1
+            if (-not $tlmgr) { throw "TinyTeX did not install tlmgr.bat" }
+            $tlmgr.DirectoryName >> $env:GITHUB_PATH
+            $command = $tlmgr.FullName
+          } else {
+            $command = $tlmgr.Source
+          }
+          & $command install amsfonts amsmath framed helvetic inconsolata makeindex metafont parskip titling tools upquote url
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/download-artifact@v4
         with:
           name: paweh-a6-source
           path: archive
+          github-token: ${{ github.token }}
+          run-id: '46445978045'
       - name: Run full CRAN check on the verified archive
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          mkdir results
+          New-Item -ItemType Directory -Path results | Out-Null
+          $tarball = (Resolve-Path "archive/$env:PAWEH_RELEASE_TARBALL").Path
+          $sha = (Get-FileHash -Algorithm SHA256 $tarball).Hash.ToLowerInvariant()
+          if ($sha -ne $env:PAWEH_RELEASE_SHA256) { throw "The tarball SHA-256 differs from the approved archive" }
+          if ((Get-Content archive/source-commit.txt -Raw).Trim() -ne $env:PAWEH_RELEASE_SOURCE) {
+            throw "Archive source commit does not match the release candidate"
+          }
+          "$sha  $env:PAWEH_RELEASE_TARBALL" | Set-Content results/input-SHA256SUMS
           Rscript --vanilla -e 'print(Sys.info()); sessionInfo(); p <- installed.packages(); write.table(p[, c("Package", "Version")], row.names = FALSE, sep = "\t")' > results/environment.txt
-          pandoc --version | head -n 2 >> results/environment.txt
-          pdflatex --version | head -n 2 >> results/environment.txt
-          cd archive
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum --check SHA256SUMS
-          else
-            shasum -a 256 --check SHA256SUMS
-          fi
-          test "$(cat source-commit.txt)" = "$PAWEH_RELEASE_SOURCE"
-          cp SHA256SUMS ../results/input-SHA256SUMS
-          cd ../results
-          started=$SECONDS
-          set +e
-          R CMD check --as-cran "../archive/$PAWEH_RELEASE_TARBALL" 2>&1 | tee check-console.log
-          result=${PIPESTATUS[0]}
-          set -e
-          printf 'elapsed_seconds=%s\nexit_status=%s\n' "$((SECONDS-started))" "$result" | tee outcome.txt
-          exit "$result"
+          pandoc --version | Select-Object -First 2 >> results/environment.txt
+          pdflatex --version | Select-Object -First 2 >> results/environment.txt
+          Set-Location results
+          $timer = [System.Diagnostics.Stopwatch]::StartNew()
+          & R.exe CMD check --as-cran $tarball 2>&1 | Tee-Object -FilePath check-console.log
+          $result = $LASTEXITCODE
+          $timer.Stop()
+          @("elapsed_seconds=$([int]$timer.Elapsed.TotalSeconds)", "exit_status=$result") | Tee-Object -FilePath outcome.txt
+          exit $result
       - uses: actions/upload-artifact@v4
         if: always()
         with:
