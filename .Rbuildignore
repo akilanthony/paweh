@@ -13,3 +13,5 @@
 ^CRAN_PREPARATION_AUDIT\.md$
 ^CRAN_FINAL_READINESS_AUDIT\.md$
 ^shinylive-preview$
+^CRAN_FINAL_RELEASE_CHECKS\.md$
+^cran-comments\.md$
